@@ -19,6 +19,7 @@
   "command.agents.showWorkspace": "ワークスペースを表示",
   "view.agents.name": "エージェント",
   "view.chat.name": "チャット",
+  "viewContainer.chat.title": "Maestri チャット",
   "view.agents.welcome": "この VS Code を Maestri に接続すると、エージェントの様子をリアルタイムで確認できます。\n[Maestri とペアリング](command:maestriBridge.pair)",
   "config.host.description": "Maestri のアドレス（IP、localhost、.local、.ts.net）。",
   "config.port.description": "Maestri の Wire ポート。",

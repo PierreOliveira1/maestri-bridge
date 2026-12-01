@@ -19,6 +19,7 @@
   "command.agents.showWorkspace": "Show workspace",
   "view.agents.name": "Agents",
   "view.chat.name": "Chat",
+  "viewContainer.chat.title": "Maestri Chat",
   "view.agents.welcome": "Connect this VS Code to Maestri to see your agents live.\n[Pair with Maestri](command:maestriBridge.pair)",
   "config.host.description": "Maestri address (IP, localhost, .local or .ts.net).",
   "config.port.description": "Maestri Wire port.",

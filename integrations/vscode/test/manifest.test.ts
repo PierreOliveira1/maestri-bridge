@@ -40,6 +40,18 @@ describe('manifesto', () => {
     }
   });
 
+  it('abre o chat na barra lateral secundária e mantém a barra de atividades como reserva', () => {
+    const parsed: unknown = JSON.parse(manifest);
+    const { contributes } = parsed as {
+      contributes: { viewsContainers: Record<string, { id: string }[]>; views: Record<string, { id: string }[]> };
+    };
+    const chatContainer = Object.entries(contributes.views)
+      .find(([, views]) => views.some(({ id }) => id === 'maestriBridge.chat'))?.[0];
+    expect(Object.keys(contributes.viewsContainers)[0]).toBe('secondarySidebar');
+    expect(contributes.viewsContainers.secondarySidebar?.map(({ id }) => id)).toContain(chatContainer);
+    expect(contributes.viewsContainers.activitybar?.map(({ id }) => id)).toContain(chatContainer);
+  });
+
   it.each(translated)('package.nls.%s.json tem as mesmas chaves e parâmetros', (locale) => {
     const messages = stringRecord(readJson(`../package.nls.${locale}.json`));
     expect(Object.keys(messages).sort()).toEqual(sourceKeys);

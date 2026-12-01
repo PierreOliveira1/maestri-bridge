@@ -406,10 +406,22 @@
       }
     },
     "viewsContainers": {
+      "secondarySidebar": [
+        {
+          "id": "maestriChat",
+          "title": "%viewContainer.chat.title%",
+          "icon": "media/maestri-logo.svg"
+        }
+      ],
       "activitybar": [
         {
           "id": "maestri",
           "title": "Maestri",
+          "icon": "media/maestri-logo.svg"
+        },
+        {
+          "id": "maestriChat",
+          "title": "%viewContainer.chat.title%",
           "icon": "media/maestri-logo.svg"
         }
       ]
@@ -421,7 +433,9 @@
           "name": "%view.agents.name%",
           "icon": "media/maestri-logo.svg",
           "contextualTitle": "Maestri"
-        },
+        }
+      ],
+      "maestriChat": [
         {
           "type": "webview",
           "id": "maestriBridge.chat",

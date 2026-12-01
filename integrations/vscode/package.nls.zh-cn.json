@@ -19,6 +19,7 @@
   "command.agents.showWorkspace": "显示工作区",
   "view.agents.name": "代理",
   "view.chat.name": "聊天",
+  "viewContainer.chat.title": "Maestri 聊天",
   "view.agents.welcome": "将此 VS Code 连接到 Maestri，实时查看你的代理。\n[与 Maestri 配对](command:maestriBridge.pair)",
   "config.host.description": "Maestri 的地址（IP、localhost、.local 或 .ts.net）。",
   "config.port.description": "Maestri 的 Wire 端口。",

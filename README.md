@@ -9,7 +9,7 @@ Chat with the agents running in [Maestri](https://www.themaestri.app) and send t
 ## Features
 
 - **Inline message box.** Select code, press `Ctrl+M` and type. The box opens right below the selection and shows the file, the lines and the target agent.
-- **Chat.** Talk to any agent the way you do in Maestri Chat: replies in Markdown, progress updates, the seven color threads, older history, attachments, and approve or reject when the agent asks. It lives in the Maestri sidebar and also opens in an editor tab.
+- **Chat.** Talk to any agent the way you do in Maestri Chat: replies in Markdown, progress updates, the seven color threads, older history, attachments, and approve or reject when the agent asks. It opens in the Secondary Side Bar, on the right of the editor, and also in an editor tab. In editors based on VS Code older than 1.106, it gets its own icon in the Activity Bar instead.
 - **Paste code as a reference.** Copy lines from the editor and paste them in the chat: they become a reference to the file and lines, not loose text.
 - **Mentions and saved prompts.** Type `@` to mention an agent, a floor, a note, a portal, a Maestri action or a file. Type `$` to insert one of your saved Maestri prompts.
 - **Code links.** When an agent writes a path such as `src/auth/session.ts:12-24`, the path becomes a link that opens the file with those lines selected.
@@ -103,7 +103,7 @@ The box also opens from the `+` button in the editor margin, from the right-clic
 
 ### Chat with an agent
 
-Press `Ctrl+M` again, right after opening the box or while it has focus, to move the message to the chat. The chat also opens from the Maestri sidebar, from the right-click menu and from **Maestri: Open chat** in the Command Palette. Click the icon at the top of the chat view to open it in an editor tab.
+Press `Ctrl+M` again, right after opening the box or while it has focus, to move the message to the chat. The chat also opens from its tab in the Secondary Side Bar, from the right-click menu and from **Maestri: Open chat** in the Command Palette. Click the icon at the top of the chat view to open it in an editor tab.
 
 - The agent's name sits at the top. Click it to talk to another agent.
 - The colored dots are the seven threads, the same ones as in Maestri. Click a dot to switch threads.
@@ -200,7 +200,7 @@ All commands are under **Maestri** in the Command Palette.
 | Command | What it does |
 | --- | --- |
 | Write to an agent (in the editor) | Opens the inline message box for the current selection. |
-| Open chat | Opens the chat in the Maestri sidebar. |
+| Open chat | Opens the chat in the Secondary Side Bar. |
 | Open chat in editor | Opens the chat in an editor tab. |
 | Quick send to agent (list) | Picks an agent from a list and sends the selection with a short message. |
 | Pair with Maestri | Connects VS Code to Maestri. |
