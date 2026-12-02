@@ -149,6 +149,51 @@ describe('parseChatEntry', () => {
     expect(parseChatEntry(entry({ role: 'system' }))).toBeUndefined();
     expect(parseChatEntry('lixo')).toBeUndefined();
   });
+
+  it('lê a pergunta do agente com detalhe e opção recomendada', () => {
+    const parsed = parseChatEntry(
+      entry({
+        role: 'agent',
+        kind: 'final',
+        text: '1. Postgres\n2. SQLite\n3. MySQL',
+        question: {
+          prompt: 'Qual banco usar?',
+          options: [
+            { label: 'Postgres', detail: 'Banco principal', recommended: true },
+            { label: 'SQLite' },
+            { label: 'MySQL', recommended: false },
+          ],
+        },
+      }),
+    );
+
+    expect(parsed?.question).toEqual({
+      prompt: 'Qual banco usar?',
+      options: [
+        { label: 'Postgres', detail: 'Banco principal', recommended: true },
+        { label: 'SQLite', recommended: false },
+        { label: 'MySQL', recommended: false },
+      ],
+    });
+  });
+
+  it('ignora a pergunta sem duas opções válidas e mantém o texto', () => {
+    const text = '1. Postgres\n2. SQLite';
+    const parsed = parseChatEntry(
+      entry({
+        role: 'agent',
+        kind: 'final',
+        text,
+        question: {
+          prompt: 'Qual banco usar?',
+          options: [{ label: 'Postgres' }, { label: '   ' }],
+        },
+      }),
+    );
+
+    expect(parsed?.question).toBeUndefined();
+    expect(parsed?.text).toBe(text);
+  });
 });
 
 describe('parseChatSnapshot', () => {

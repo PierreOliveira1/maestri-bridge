@@ -204,6 +204,36 @@ describe('buildChatViewState', () => {
     ]);
   });
 
+  it('mapeia a pergunta do agente com as opções', () => {
+    const state = buildChatViewState(
+      input({
+        snapshot: snapshot({
+          entries: [
+            entry({
+              role: 'agent',
+              kind: 'final',
+              question: {
+                prompt: 'Qual banco usar?',
+                options: [
+                  { label: 'Postgres', detail: 'Banco principal', recommended: true },
+                  { label: 'SQLite', recommended: false },
+                ],
+              },
+            }),
+          ],
+        }),
+      }),
+    );
+
+    expect(state.entries[0]?.question).toEqual({
+      prompt: 'Qual banco usar?',
+      options: [
+        { label: 'Postgres', detail: 'Banco principal', recommended: true },
+        { label: 'SQLite', recommended: false },
+      ],
+    });
+  });
+
   it('monta o alvo com o andar e repassa pendências e aviso', () => {
     const target: AgentTarget = {
       workspaceId: 'w1',

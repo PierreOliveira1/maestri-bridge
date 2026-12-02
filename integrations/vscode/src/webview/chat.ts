@@ -6,6 +6,7 @@ import type {
   ChatEntryView,
   ChatFromWebview,
   ChatNotice,
+  ChatQuestionView,
   ChatReferenceView,
   ChatThreadView,
   ChatToWebview,
@@ -20,6 +21,7 @@ import {
   serializeMentions,
 } from './chat-mention-tokens.ts';
 import type { InsertedMention, MentionTriggerChar } from './chat-mention-tokens.ts';
+import { questionAnswer } from './chat-question.ts';
 import { findFileReferences } from './chat-links.ts';
 
 interface WebviewApi {
@@ -45,6 +47,7 @@ const markdown = new MarkdownIt({ html: false, linkify: true, breaks: true });
 const attachmentData = new Map<string, string>();
 const requestedAttachments = new Set<string>();
 const entryElements = new Map<string, CachedEntry>();
+const chosenOptions = new Map<string, Set<string>>();
 
 let state: ChatViewState | undefined;
 let previousState: ChatViewState | undefined;
@@ -624,6 +627,7 @@ function entrySignature(entry: ChatEntryView, label: string | undefined): string
     entry.kind,
     entry.role,
     entry.text,
+    entry.question === undefined ? '' : JSON.stringify(entry.question),
     entry.pending === true ? 'pending' : '',
     attachments.join(','),
     isOwner ? 'owner' : 'guest',
@@ -694,7 +698,13 @@ function renderEntry(
   }
 
   const content = el('div', 'markdown');
-  content.innerHTML = markdown.render(displayMentionTokens(entry.text, mentionActionLabel));
+  const contentText =
+    entry.role === 'agent' && entry.question !== undefined
+      ? entry.question.prompt
+      : entry.text;
+  content.innerHTML = markdown.render(
+    displayMentionTokens(contentText, mentionActionLabel),
+  );
   linkifyFileReferences(content);
   addCodeCopyButtons(content);
 
@@ -708,11 +718,72 @@ function renderEntry(
     element.append(bubble);
   } else {
     element.append(content);
+    if (entry.question !== undefined) {
+      element.append(questionOptions(entry.id, entry.question));
+    }
     renderAttachments(next, entry, element);
   }
 
   element.append(entryActions(entry));
   return element;
+}
+
+function questionOptions(entryId: string, question: ChatQuestionView): HTMLElement {
+  const compact = question.options.every((option) => option.detail === undefined);
+  const container = el(
+    'div',
+    compact ? 'question-options question-options-compact' : 'question-options',
+  );
+  const chosen = chosenOptions.get(entryId);
+  for (const option of question.options) {
+    const button = el('button', 'question-option');
+    button.type = 'button';
+    const isChosen = chosen?.has(option.label) === true;
+    if (isChosen) {
+      button.classList.add('question-option-chosen');
+    }
+    button.setAttribute('aria-pressed', isChosen ? 'true' : 'false');
+
+    if (option.recommended) {
+      const star = el('span', 'question-option-star', '★');
+      star.setAttribute('aria-hidden', 'true');
+      button.append(star);
+    }
+
+    const text = el('span', 'question-option-text');
+    const label = el('span', 'question-option-label', option.label);
+    if (option.recommended) {
+      label.append(
+        el('span', 'visually-hidden', t('chat.question.recommended')),
+      );
+    }
+    text.append(label);
+    if (option.detail !== undefined) {
+      text.append(el('span', 'question-option-detail', option.detail));
+    }
+
+    const radio = el('span', 'question-option-radio');
+    radio.setAttribute('aria-hidden', 'true');
+    button.append(text, radio);
+    button.addEventListener('click', () => {
+      const selected = chosenOptions.get(entryId);
+      if (selected === undefined) {
+        chosenOptions.set(entryId, new Set([option.label]));
+      } else {
+        selected.add(option.label);
+      }
+      button.classList.add('question-option-chosen');
+      button.setAttribute('aria-pressed', 'true');
+
+      const next = questionAnswer(messageInput.value, question.prompt, option.label);
+      messageInput.value = next;
+      messageInput.focus();
+      messageInput.setSelectionRange(next.length, next.length);
+      onInput();
+    });
+    container.append(button);
+  }
+  return container;
 }
 
 function renderAttachments(

@@ -9,7 +9,7 @@ Chat with the agents running in [Maestri](https://www.themaestri.app) and send t
 ## Features
 
 - **Inline message box.** Select code, press `Ctrl+M` and type. The box opens right below the selection and shows the file, the lines and the target agent.
-- **Chat.** Talk to any agent the way you do in Maestri Chat: replies in Markdown, progress updates, the seven color threads, older history, attachments, and approve or reject when the agent asks. It opens in the Secondary Side Bar, on the right of the editor, and also in an editor tab. In editors based on VS Code older than 1.106, it gets its own icon in the Activity Bar instead.
+- **Chat.** Talk to any agent the way you do in Maestri Chat: replies in Markdown, progress updates, the seven color threads, older history, attachments, approve or reject when the agent asks, and pick an answer when it asks a question. It opens in the Secondary Side Bar, on the right of the editor, and also in an editor tab. In editors based on VS Code older than 1.106, it gets its own icon in the Activity Bar instead.
 - **Paste code as a reference.** Copy lines from the editor and paste them in the chat: they become a reference to the file and lines, not loose text.
 - **Mentions and saved prompts.** Type `@` to mention an agent, a floor, a note, a portal, a Maestri action or a file. Type `$` to insert one of your saved Maestri prompts.
 - **Code links.** When an agent writes a path such as `src/auth/session.ts:12-24`, the path becomes a link that opens the file with those lines selected.
@@ -108,6 +108,7 @@ Press `Ctrl+M` again, right after opening the box or while it has focus, to move
 - The agent's name sits at the top. Click it to talk to another agent.
 - The colored dots are the seven threads, the same ones as in Maestri. Click a dot to switch threads.
 - Replies show up as they arrive, with the agent's progress updates and its status (working, idle, waiting for you). When the agent asks for confirmation, **Approve** and **Reject** show up in the chat.
+- When the agent asks a question with options, each option shows up below it, with a star on the recommended one. Clicking an option writes the answer in the message box without sending it, so you can add to it first. Clicking another option of the same question adds it to the same answer.
 - Paths in replies, such as `src/auth/session.ts:12-24`, open the file at those lines.
 - **Add selection** attaches the code selected in the editor. Attach files with the clip button, or paste an image.
 - Press `Cmd+Enter` (`Ctrl+Enter` on Windows and Linux) to send.

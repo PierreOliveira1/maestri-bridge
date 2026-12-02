@@ -48,6 +48,7 @@ export const chat = {
   'chat.entry.sending': 'Sending…',
   'chat.entry.working': '{name} is working…',
   'chat.entry.newMessages': 'New messages',
+  'chat.question.recommended': 'Recommended',
   'chat.code.copy': 'Copy code',
   'chat.attachment.open': 'Open {name}',
   'chat.attachment.uploading': 'Uploading {name}…',

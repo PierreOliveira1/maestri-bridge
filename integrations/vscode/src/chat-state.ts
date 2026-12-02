@@ -4,6 +4,7 @@ import type {
   ChatConnection,
   ChatEntryView,
   ChatNotice,
+  ChatQuestionOptionView,
   ChatTargetView,
   ChatThreadsView,
   ChatViewState,
@@ -137,6 +138,21 @@ function entryView(entry: ChatEntry): ChatEntryView {
   };
   if (entry.authorName !== undefined) {
     view.authorName = entry.authorName;
+  }
+  if (entry.question !== undefined) {
+    view.question = {
+      prompt: entry.question.prompt,
+      options: entry.question.options.map((option): ChatQuestionOptionView => {
+        const optionView: ChatQuestionOptionView = {
+          label: option.label,
+          recommended: option.recommended,
+        };
+        if (option.detail !== undefined) {
+          optionView.detail = option.detail;
+        }
+        return optionView;
+      }),
+    };
   }
   return view;
 }

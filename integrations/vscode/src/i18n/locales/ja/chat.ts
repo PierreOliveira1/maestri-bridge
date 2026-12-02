@@ -50,6 +50,7 @@ export const chat: Record<keyof typeof source, string> = {
   'chat.entry.sending': '送信中…',
   'chat.entry.working': '{name} が作業中…',
   'chat.entry.newMessages': '新着メッセージ',
+  'chat.question.recommended': 'おすすめ',
   'chat.code.copy': 'コードをコピー',
   'chat.attachment.open': '{name} を開く',
   'chat.attachment.uploading': '{name} をアップロード中…',

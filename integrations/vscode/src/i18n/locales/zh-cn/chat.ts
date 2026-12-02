@@ -50,6 +50,7 @@ export const chat: Record<keyof typeof source, string> = {
   'chat.entry.sending': '发送中…',
   'chat.entry.working': '{name} 正在工作…',
   'chat.entry.newMessages': '新消息',
+  'chat.question.recommended': '推荐',
   'chat.code.copy': '复制代码',
   'chat.attachment.open': '打开 {name}',
   'chat.attachment.uploading': '正在上传 {name}…',

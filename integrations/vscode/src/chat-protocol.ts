@@ -18,6 +18,17 @@ export interface ChatAttachmentView {
   isImage: boolean;
 }
 
+export interface ChatQuestionOptionView {
+  label: string;
+  detail?: string;
+  recommended: boolean;
+}
+
+export interface ChatQuestionView {
+  prompt: string;
+  options: ChatQuestionOptionView[];
+}
+
 export interface ChatEntryView {
   id: string;
   role: ChatEntryRole;
@@ -26,6 +37,7 @@ export interface ChatEntryView {
   ts: string;
   authorName?: string;
   attachments: ChatAttachmentView[];
+  question?: ChatQuestionView;
   pending?: boolean;
 }
 

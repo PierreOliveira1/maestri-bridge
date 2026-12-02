@@ -50,6 +50,7 @@ export const chat: Record<keyof typeof source, string> = {
   'chat.entry.sending': 'Wird gesendet…',
   'chat.entry.working': '{name} arbeitet…',
   'chat.entry.newMessages': 'Neue Nachrichten',
+  'chat.question.recommended': 'Empfohlen',
   'chat.code.copy': 'Code kopieren',
   'chat.attachment.open': '{name} öffnen',
   'chat.attachment.uploading': '{name} wird hochgeladen…',

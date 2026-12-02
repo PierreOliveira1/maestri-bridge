@@ -17,6 +17,17 @@ export interface ChatAttachmentRef {
   contentType?: string;
 }
 
+export interface ChatQuestionOption {
+  label: string;
+  detail?: string;
+  recommended: boolean;
+}
+
+export interface ChatQuestion {
+  prompt: string;
+  options: ChatQuestionOption[];
+}
+
 export type ChatSegment =
   | { kind: 'text'; text: string }
   | { kind: 'attachment'; attachment: ChatAttachmentRef };
@@ -31,6 +42,7 @@ export interface ChatEntry {
   authorName?: string;
   agentType?: string;
   clientMessageId?: string;
+  question?: ChatQuestion;
 }
 
 export type ChatThreadColor =
@@ -211,6 +223,10 @@ export function parseChatEntry(raw: unknown): ChatEntry | undefined {
   const clientMessageId = optionalString(raw.clientMessageId);
   if (clientMessageId !== undefined) {
     entry.clientMessageId = clientMessageId;
+  }
+  const question = parseQuestion(raw.question);
+  if (question !== undefined) {
+    entry.question = question;
   }
 
   return entry;
@@ -395,6 +411,42 @@ function parseSegment(raw: unknown): ChatSegment | undefined {
 
   const text = optionalString(raw.text);
   return text === undefined ? undefined : { kind: 'text', text };
+}
+
+function parseQuestion(raw: unknown): ChatQuestion | undefined {
+  if (!isRecord(raw)) {
+    return undefined;
+  }
+  const prompt = optionalString(raw.prompt);
+  if (prompt === undefined || prompt.trim() === '' || !Array.isArray(raw.options)) {
+    return undefined;
+  }
+
+  const options: ChatQuestionOption[] = [];
+  for (const item of raw.options) {
+    if (!isRecord(item)) {
+      continue;
+    }
+    const label = optionalString(item.label);
+    if (label === undefined || label.trim() === '') {
+      continue;
+    }
+
+    const option: ChatQuestionOption = {
+      label,
+      recommended: optionalBoolean(item.recommended) ?? false,
+    };
+    const detail = optionalString(item.detail);
+    if (detail !== undefined && detail.trim() !== '') {
+      option.detail = detail;
+    }
+    options.push(option);
+  }
+
+  if (options.length < 2) {
+    return undefined;
+  }
+  return { prompt, options };
 }
 
 function parseAttachmentRef(raw: unknown): ChatAttachmentRef | undefined {
