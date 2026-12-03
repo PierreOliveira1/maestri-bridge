@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { SHOW_LINK_PATH, locateTerminal, parseShowLink } from '@maestri-bridge/core';
 import type { ShowLinkErrorCode } from '@maestri-bridge/core';
 import type { AgentMonitor } from './agent-monitor.ts';
+import { noteAnchor, rangeForNote, resolveSavedNoteStops } from './agent-note-files.ts';
 import { deliver } from './delivery.ts';
 import { referencesForRange } from './editor-references.ts';
 import { showFlowError } from './flow-errors.ts';
@@ -9,6 +10,8 @@ import { t } from './i18n/index.ts';
 import type { MessageKey } from './i18n/index.ts';
 import { NoteTours } from './notes-tour.ts';
 import type { StopLocation, TourStop } from './notes-tour.ts';
+import { readSavedNoteTour } from './note-tour-state.ts';
+import type { SavedNoteStop, SavedNoteTour } from './note-tour-state.ts';
 import type { ExtensionServices } from './services.ts';
 import type { AgentTarget } from './target-memory.ts';
 import { resolveWorkspaceFile } from './workspace-files.ts';
@@ -22,6 +25,15 @@ const ERROR_KEYS: Record<ShowLinkErrorCode, MessageKey> = {
   nameTooLong: 'notes.error.nameTooLong',
 };
 
+const SAVED_TOUR_KEY = 'maestriBridge.lastNoteTour';
+
+interface NoteThreadInfo {
+  agentId?: string;
+  name: string;
+  anchor: string;
+  viewed: boolean;
+}
+
 export function registerAgentNotes(
   services: ExtensionServices,
   monitor: AgentMonitor,
@@ -33,7 +45,154 @@ export function registerAgentNotes(
   };
 
   const tours = new NoteTours<vscode.CommentThread>();
-  const threadAgent = new Map<vscode.CommentThread, { agentId?: string; name: string }>();
+  const threadAgent = new Map<vscode.CommentThread, NoteThreadInfo>();
+  const checkpoints = new Map<string, vscode.CommentThread>();
+  const storage = services.context.workspaceState;
+  let pendingTour = readSavedNoteTour(storage.get<unknown>(SAVED_TOUR_KEY));
+  interface UnresolvedSlot { key: string; note: SavedNoteStop; index: number; agentKey: string }
+  let unresolvedStops: UnresolvedSlot[] = [];
+  let unresolvedTourKey: string | undefined;
+  let slotKeys: string[] = [];
+  let checkpointKey: string | undefined;
+  let generation = 0;
+  let serial: Promise<unknown> = Promise.resolve();
+  let activeAgent: string | undefined;
+  let disposed = false;
+
+  const noteKey = (note: SavedNoteStop): string =>
+    [note.file, note.anchor, note.startLine ?? '', note.endLine ?? ''].join('|');
+  // Serializa restore/retry/ingress para nao duplicar threads nem ressuscitar apos Clear.
+  const enqueue = <T>(work: () => Promise<T>): Promise<T> => {
+    const run = serial.then(work, work);
+    serial = run.catch(() => undefined);
+    return run;
+  };
+
+  const activeTour = (): string | undefined =>
+    activeAgent !== undefined && tours.stops(activeAgent).length > 0
+      ? activeAgent
+      : tours.latestAgent();
+
+  const saveTour = async (): Promise<void> => {
+    const saveGeneration = generation;
+    if (disposed) {
+      return;
+    }
+    const agentKey = activeTour();
+    if (agentKey === undefined) {
+      if (pendingTour !== undefined) {
+        if (generation === saveGeneration) {
+          await storage.update(SAVED_TOUR_KEY, placeUnresolved(pendingTour, pendingTour.agentKey));
+        }
+      } else if (generation === saveGeneration) {
+        const remaining = unresolvedStops.length === 0
+          ? undefined
+          : ({
+              version: 1,
+              agentKey: unresolvedTourKey ?? unresolvedStops[0]!.agentKey,
+              currentIndex: 0,
+              stops: unresolvedStops.map((item) => item.note),
+            } satisfies SavedNoteTour);
+        await storage.update(SAVED_TOUR_KEY, remaining);
+      }
+      return;
+    }
+
+    const stops = tours.stops(agentKey);
+    const savedStops: SavedNoteStop[] = [];
+    for (const { thread, ...location } of stops) {
+      const info = threadAgent.get(thread);
+      if (info === undefined) {
+        continue;
+      }
+      const saved: SavedNoteStop = {
+        ...location,
+        ...info,
+        comments: thread.comments.map((comment) => ({
+          text: typeof comment.body === 'string' ? comment.body : comment.body.value,
+          author: comment.author.name,
+          isReply: comment.contextValue === 'maestri.note.you',
+        })),
+      };
+      savedStops.push(saved);
+      const currentCheckpoint = checkpoints.get(agentKey);
+      if (currentCheckpoint === thread && currentCheckpoint !== undefined) {
+        checkpointKey = noteKey(saved);
+      }
+    }
+
+    const snapshot: SavedNoteTour = {
+      version: 1,
+      agentKey,
+      currentIndex: 0,
+      stops: savedStops,
+    };
+    const ordered = placeUnresolved(snapshot, agentKey);
+    if (ordered.stops.length === 0) {
+      pendingTour = undefined;
+      slotKeys = [];
+      checkpointKey = undefined;
+      if (generation === saveGeneration) {
+        await storage.update(SAVED_TOUR_KEY, undefined);
+      }
+      return;
+    }
+    if (ordered.stops.length > 0) {
+      ordered.currentIndex = Math.max(0, ordered.stops.findIndex(
+        (note) => noteKey(note) === checkpointKey,
+      ));
+      slotKeys = ordered.stops.map(noteKey);
+      pendingTour = undefined;
+      await storage.update(SAVED_TOUR_KEY, ordered);
+    }
+  };
+
+  const placeUnresolved = (snapshot: SavedNoteTour, agentKey: string): SavedNoteTour => {
+    const keys = slotKeys.length > 0 ? slotKeys : snapshot.stops.map(noteKey);
+    const byKey = new Map(snapshot.stops.map((note) => [noteKey(note), note] as const));
+    const ordered: SavedNoteStop[] = [];
+    for (const key of keys) {
+      const held = unresolvedStops.find((item) => item.key === key && item.agentKey === agentKey);
+      const note = held?.note ?? byKey.get(key);
+      if (note !== undefined) {
+        ordered.push(note);
+      }
+    }
+    for (const note of snapshot.stops) {
+      if (!keys.includes(noteKey(note))) {
+        ordered.push(note);
+      }
+    }
+    return { ...snapshot, stops: ordered };
+  };
+
+  const recordView = (thread: vscode.CommentThread): void => {
+    const position = tours.position(thread);
+    const info = threadAgent.get(thread);
+    if (position !== undefined && info !== undefined) {
+      info.viewed = true;
+      activeAgent = position.agentKey;
+      // Com slots ausentes, o checkpoint salvo nao deve saltar para a nota nova.
+      if (unresolvedStops.some((item) => item.agentKey === position.agentKey) &&
+          checkpointKey !== undefined) {
+        return;
+      }
+      checkpoints.set(position.agentKey, thread);
+    }
+  };
+
+  const createThread = (
+    uri: vscode.Uri,
+    range: vscode.Range,
+    comments: vscode.Comment[],
+    info: NoteThreadInfo,
+  ): vscode.CommentThread => {
+    const thread = controller.createCommentThread(uri, range, comments);
+    thread.canReply = info.agentId !== undefined;
+    thread.contextValue = info.agentId !== undefined ? 'maestri.note.reply' : 'maestri.note';
+    threadAgent.set(thread, info);
+    return thread;
+  };
 
   const disposeThread = (thread: vscode.CommentThread): void => {
     threadAgent.delete(thread);
@@ -53,22 +212,12 @@ export function registerAgentNotes(
     });
   };
 
-  const rangeFor = (
-    document: vscode.TextDocument,
-    location: StopLocation,
-  ): vscode.Range => {
-    const lastLine = Math.max(0, document.lineCount - 1);
-    const first = Math.min(lastLine, Math.max(0, (location.startLine ?? 1) - 1));
-    const last = Math.min(
-      lastLine,
-      Math.max(first, (location.endLine ?? location.startLine ?? 1) - 1),
-    );
-    return new vscode.Range(first, 0, last, document.lineAt(last).text.length);
-  };
-
   const revealStop = async (stop: TourStop<vscode.CommentThread>): Promise<void> => {
     const document = await vscode.workspace.openTextDocument(stop.thread.uri);
-    const range = stop.thread.range ?? rangeFor(document, stop);
+    if (disposed || tours.position(stop.thread) === undefined) {
+      return;
+    }
+    const range = stop.thread.range ?? rangeForNote(document, stop);
     const options: vscode.TextDocumentShowOptions = {
       preserveFocus: false,
       viewColumn: vscode.ViewColumn.One,
@@ -79,6 +228,7 @@ export function registerAgentNotes(
     const editor = await vscode.window.showTextDocument(stop.thread.uri, options);
     editor.revealRange(range, vscode.TextEditorRevealType.InCenter);
     stop.thread.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded;
+    recordView(stop.thread);
   };
 
   const resolveFile = async (file: string, name: string): Promise<vscode.Uri | undefined> => {
@@ -93,6 +243,178 @@ export function registerAgentNotes(
 
   const agentLinksEnabled = (): boolean =>
     vscode.workspace.getConfiguration('maestriBridge').get<boolean>('agentLinks', true);
+
+  const restorePendingTourInner = async (): Promise<boolean> => {
+    const snapshot = pendingTour;
+    if (snapshot === undefined) {
+      return true;
+    }
+
+    const valid = await resolveSavedNoteStops(snapshot.stops);
+    if (disposed || pendingTour !== snapshot || !agentLinksEnabled()) {
+      return false;
+    }
+
+    // Slots estaveis: a nota ausente conserva sua posicao e identificacao.
+    slotKeys = snapshot.stops.map(noteKey);
+    unresolvedStops = snapshot.stops
+      .map((note, index) => ({ note, index, agentKey: snapshot.agentKey, key: noteKey(note) }))
+      .filter((item) => !valid.some((entry) => entry.index === item.index));
+    unresolvedTourKey = unresolvedStops.length > 0 ? snapshot.agentKey : undefined;
+    const checkpointNote = snapshot.stops[snapshot.currentIndex];
+    checkpointKey = checkpointNote === undefined ? undefined : noteKey(checkpointNote);
+    const skipped = unresolvedStops.length;
+    if (skipped > 0) {
+      void vscode.window.showWarningMessage(t('notes.review.skipped', { count: skipped }));
+    }
+    if (valid.length === 0) {
+      // Tour inteiramente ausente continua restaurado em memoria: nao descartar slots.
+      pendingTour = undefined;
+      activeAgent = snapshot.agentKey;
+      return true;
+    }
+
+    const stops = valid.map(({ note, document, range, located }): TourStop<vscode.CommentThread> => {
+      const { file, agentId, name, anchor, viewed, comments } = note;
+      const thread = createThread(
+        document.uri,
+        range,
+        comments.map((comment) => ({
+          body: markdown(comment.text),
+          mode: vscode.CommentMode.Preview,
+          author: { name: comment.isReply ? t('notes.author.you') : comment.author },
+          contextValue: comment.isReply ? 'maestri.note.you' : 'maestri.note.agent',
+        })),
+        { agentId, name, anchor, viewed },
+      );
+      return { ...located, file, thread };
+    });
+    valid.forEach((entry, position) => {
+      const stop = stops[position];
+      if (stop !== undefined) {
+        tours.insertAt(snapshot.agentKey, stop, entry.index);
+      }
+    });
+    let currentIndex = valid.findIndex(({ index }) => index === snapshot.currentIndex);
+    if (currentIndex < 0 && valid.length > 0) {
+      // Checkpoint preservado: escolher o indice salvo mais proximo, nao o primeiro.
+      currentIndex = valid.reduce((best, item, index) =>
+        Math.abs(item.index - snapshot.currentIndex) < Math.abs(valid[best]!.index - snapshot.currentIndex)
+          ? index
+          : best, 0);
+    }
+    const current = stops[Math.max(0, currentIndex)];
+    if (current !== undefined) {
+      checkpoints.set(snapshot.agentKey, current.thread);
+    }
+    pendingTour = undefined;
+    activeAgent = snapshot.agentKey;
+    updateLabels(snapshot.agentKey);
+    return true;
+  };
+
+  const retryUnresolvedInner = async (): Promise<void> => {
+    const startedGeneration = generation;
+    if (disposed || unresolvedStops.length === 0 || !agentLinksEnabled()) {
+      return;
+    }
+    const tourKey = unresolvedTourKey ?? activeTour();
+    const unresolved = unresolvedStops.filter((item) => tourKey === undefined || item.agentKey === tourKey);
+    const resolved = await resolveSavedNoteStops(unresolved.map((item) => item.note));
+    if (disposed || resolved.length === 0 || generation !== startedGeneration) {
+      return;
+    }
+    const agentKey = tourKey ?? unresolved[0]?.agentKey ?? 'agent';
+    for (const { note, document, range, located } of resolved) {
+      const { agentId, name, anchor, viewed, comments } = note;
+      const thread = createThread(
+        document.uri,
+        range,
+        comments.map((comment) => ({
+          body: markdown(comment.text),
+          mode: vscode.CommentMode.Preview,
+          author: { name: comment.isReply ? t('notes.author.you') : comment.author },
+          contextValue: comment.isReply ? 'maestri.note.you' : 'maestri.note.agent',
+        })),
+        { agentId, name, anchor, viewed },
+      );
+      const slot = unresolved.find((item) => item.key === noteKey(note));
+      const resolvedKeys = new Set(resolved.map((entry) => noteKey(entry.note)));
+      const earlierUnresolved = slot === undefined ? 0 : unresolved.filter(
+        (item) => item.agentKey === agentKey && item.index < slot.index && !resolvedKeys.has(item.key),
+      ).length;
+      const insertIndex = slot === undefined ? tours.stops(agentKey).length
+        : Math.max(0, slot.index - earlierUnresolved);
+      tours.insertAt(agentKey, { ...located, file: note.file, thread }, insertIndex);
+    }
+    unresolvedStops = unresolvedStops.filter(
+      (item) => !resolved.some((entry) => noteKey(entry.note) === item.key),
+    );
+    if (unresolvedStops.length === 0) {
+      unresolvedTourKey = undefined;
+    }
+    activeAgent = agentKey;
+    updateLabels(agentKey);
+    await saveTour();
+  };
+
+  const restorePendingTour = (): Promise<boolean> => enqueue(restorePendingTourInner);
+  const retryUnresolved = (): Promise<void> => enqueue(retryUnresolvedInner);
+
+  const reviewTour = async (chooseNote: boolean): Promise<void> => {
+    try {
+      if (!agentLinksEnabled()) {
+        void vscode.window.showWarningMessage(t('notes.error.disabled'));
+        return;
+      }
+      if (!(await restorePendingTour())) {
+        return;
+      }
+      await retryUnresolved();
+      const agentKey = activeTour();
+      const stops = agentKey === undefined ? [] : tours.stops(agentKey);
+      if (agentKey === undefined || stops.length === 0) {
+        void vscode.window.showInformationMessage(t('notes.empty'));
+        return;
+      }
+
+      let stop = stops.find((item) => item.thread === checkpoints.get(agentKey)) ?? stops[0];
+      if (chooseNote) {
+        const items = stops.map((item, index) => ({
+          label: vscode.workspace.asRelativePath(item.thread.uri),
+          description: t('notes.label', {
+            name: t(threadAgent.get(item.thread)?.viewed ? 'notes.review.viewed' : 'notes.review.pending'),
+            index: index + 1,
+            total: stops.length,
+          }),
+          // Inicio do texto da nota, com a linha quando disponivel.
+          detail: [
+            item.thread.comments
+              .map((comment) => (typeof comment.body === 'string' ? comment.body : comment.body.value))
+              .join(' ')
+              .trim()
+              .slice(0, 160),
+            item.startLine === undefined
+              ? undefined
+              : String(item.startLine) + '–' + String(item.endLine ?? item.startLine),
+          ].filter(Boolean).join(' · '),
+          stop: item,
+        }));
+        const choice = await vscode.window.showQuickPick(items, {
+          title: t('notes.review.title'),
+          matchOnDescription: true,
+        });
+        stop = choice?.stop;
+      }
+
+      if (stop !== undefined && tours.position(stop.thread) !== undefined && agentLinksEnabled()) {
+        await revealStop(stop);
+        await saveTour();
+      }
+    } catch (error) {
+      await showFlowError(services.session, error);
+    }
+  };
 
   const handleUri = async (uri: vscode.Uri): Promise<void> => {
     if (uri.path !== SHOW_LINK_PATH) {
@@ -131,7 +453,7 @@ export function registerAgentNotes(
       if (request.endLine !== undefined) {
         location.endLine = request.endLine;
       }
-      const range = rangeFor(document, location);
+      const range = rangeForNote(document, location);
 
       if (request.text === undefined) {
         const options: vscode.TextDocumentShowOptions = {
@@ -146,12 +468,28 @@ export function registerAgentNotes(
         return;
       }
 
+      // Retomada passiva: sem abrir arquivo, sem mover foco, antes de qualquer nota nova.
+      await restorePendingTour();
+
       const agentKey = request.agentId ?? request.from ?? 'agent';
       const { started, dropped } = tours.begin(agentKey, request.newTour);
       for (const thread of dropped) {
         disposeThread(thread);
       }
-
+      if (started) {
+        const heldUnresolved = unresolvedStops.some((item) => item.agentKey === agentKey);
+        const restart = request.newTour || unresolvedTourKey !== agentKey;
+        if (restart) {
+          generation += 1;
+          unresolvedStops = [];
+          unresolvedTourKey = undefined;
+        }
+        if (restart || !heldUnresolved) {
+          checkpoints.delete(agentKey);
+          checkpointKey = undefined;
+          slotKeys = [];
+        }
+      }
       const existing = tours.find(agentKey, location);
       const comment: vscode.Comment = {
         body: markdown(request.text),
@@ -165,13 +503,16 @@ export function registerAgentNotes(
         existing.thread.comments = [...existing.thread.comments, comment];
         updateLabels(agentKey);
         await revealStop(existing);
+        await saveTour();
         return;
       }
 
-      const thread = controller.createCommentThread(fileUri, range, [comment]);
-      thread.canReply = request.agentId !== undefined;
-      thread.contextValue =
-        request.agentId !== undefined ? 'maestri.note.reply' : 'maestri.note';
+      const thread = createThread(fileUri, range, [comment], {
+        agentId: request.agentId,
+        name,
+        anchor: noteAnchor(document, range),
+        viewed: false,
+      });
       thread.collapsibleState = vscode.CommentThreadCollapsibleState.Expanded;
 
       const stop: TourStop<vscode.CommentThread> = { file: fileUri.fsPath, thread };
@@ -182,7 +523,6 @@ export function registerAgentNotes(
         stop.endLine = request.endLine;
       }
       tours.push(agentKey, stop);
-      threadAgent.set(thread, { agentId: request.agentId, name });
       updateLabels(agentKey);
 
       if (started) {
@@ -198,6 +538,7 @@ export function registerAgentNotes(
           6000,
         );
       }
+      await saveTour();
     } catch (error) {
       await showFlowError(services.session, error);
     }
@@ -232,6 +573,7 @@ export function registerAgentNotes(
     thread?: vscode.CommentThread,
   ): Promise<void> => {
     try {
+      await retryUnresolved();
       let base: TourStop<vscode.CommentThread> | undefined;
       if (thread !== undefined) {
         const position = tours.position(thread);
@@ -241,12 +583,16 @@ export function registerAgentNotes(
       }
 
       if (base === undefined) {
-        const agentKey = tours.latestAgent();
+        const agentKey = activeTour();
         if (agentKey === undefined) {
           void vscode.window.showInformationMessage(t('notes.empty'));
           return;
         }
-        base = stopAtSelection(agentKey) ?? firstOrLast(agentKey, direction);
+        const checkpoint = checkpoints.get(agentKey);
+        const checkpointStop = checkpoint === undefined
+          ? undefined
+          : tours.stops(agentKey).find((stop) => stop.thread === checkpoint);
+        base = stopAtSelection(agentKey) ?? checkpointStop ?? firstOrLast(agentKey, direction);
       }
 
       if (base === undefined) {
@@ -257,27 +603,56 @@ export function registerAgentNotes(
       const next = tours.neighbor(base.thread, direction);
       if (next !== undefined) {
         await revealStop(next);
+        await saveTour();
       }
     } catch (error) {
       await showFlowError(services.session, error);
     }
   };
 
-  const close = (thread?: vscode.CommentThread): void => {
+  const close = async (thread?: vscode.CommentThread): Promise<void> => {
     if (thread === undefined) {
       return;
     }
-    const agentKey = tours.remove(thread);
+    const position = tours.position(thread);
+    const agentKey = position?.agentKey;
+    const stops = agentKey === undefined ? [] : tours.stops(agentKey);
+    // Checkpoint ao fechar: proxima na ordem do tour, ou anterior na borda.
+    const index = position?.index ?? -1;
+    const nextCheckpoint = stops[index + 1] ?? stops[index - 1];
+    const wasCheckpoint = agentKey !== undefined && checkpoints.get(agentKey) === thread;
+
+    const removedKey = tours.remove(thread);
     disposeThread(thread);
-    if (agentKey !== undefined) {
-      updateLabels(agentKey);
+    if (removedKey !== undefined) {
+      if (wasCheckpoint) {
+        checkpoints.delete(removedKey);
+        if (nextCheckpoint !== undefined) {
+          checkpoints.set(removedKey, nextCheckpoint.thread);
+        }
+      }
+      updateLabels(removedKey);
+      await saveTour();
     }
   };
 
-  const clearAll = (): void => {
+  const clearThreads = (): void => {
     for (const thread of tours.clear()) {
       disposeThread(thread);
     }
+    checkpoints.clear();
+    activeAgent = undefined;
+  };
+
+  const clearAll = async (): Promise<void> => {
+    generation += 1;
+    pendingTour = undefined;
+    unresolvedStops = [];
+    unresolvedTourKey = undefined;
+    slotKeys = [];
+    checkpointKey = undefined;
+    clearThreads();
+    await storage.update(SAVED_TOUR_KEY, undefined);
   };
 
   const reply = async (commentReply: vscode.CommentReply): Promise<void> => {
@@ -326,7 +701,7 @@ export function registerAgentNotes(
       }
 
       const document = await vscode.workspace.openTextDocument(thread.uri);
-      const range = thread.range ?? rangeFor(document, { file: document.uri.fsPath });
+      const range = thread.range ?? rangeForNote(document, { file: document.uri.fsPath });
       const references = referencesForRange(document, range);
       const ok = await deliver({
         session: services.session,
@@ -352,6 +727,8 @@ export function registerAgentNotes(
         const position = tours.position(thread);
         if (position !== undefined) {
           tours.touch(position.agentKey);
+          recordView(thread);
+          await saveTour();
         }
       }
     } catch (error) {
@@ -367,19 +744,34 @@ export function registerAgentNotes(
     'maestriBridge.notes.previous',
     (thread?: vscode.CommentThread) => navigate(-1, thread),
   );
+  const resume = vscode.commands.registerCommand(
+    'maestriBridge.notes.resume',
+    () => reviewTour(false),
+  );
+  const review = vscode.commands.registerCommand(
+    'maestriBridge.notes.review',
+    () => reviewTour(true),
+  );
   const closeCommand = vscode.commands.registerCommand('maestriBridge.notes.close', close);
   const clearAllCommand = vscode.commands.registerCommand('maestriBridge.notes.clearAll', clearAll);
   const replyCommand = vscode.commands.registerCommand('maestriBridge.notes.reply', reply);
   const uriHandler = vscode.window.registerUriHandler({ handleUri });
 
+  // Ativacao restaura o tour salvo sem revelar notas ou roubar foco.
+  void restorePendingTour();
+
   return new vscode.Disposable(() => {
+    disposed = true;
+    pendingTour = undefined;
     next.dispose();
     previous.dispose();
+    resume.dispose();
+    review.dispose();
     closeCommand.dispose();
     clearAllCommand.dispose();
     replyCommand.dispose();
     uriHandler.dispose();
-    clearAll();
+    clearThreads();
     controller.dispose();
   });
 }
