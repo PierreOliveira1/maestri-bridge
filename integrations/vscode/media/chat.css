@@ -1218,3 +1218,56 @@ a:focus-visible {
     animation: none;
   }
 }
+.follow-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-block-size: 22px;
+  padding: 1px 7px;
+  border: 1px solid var(--vscode-widget-border, transparent);
+  border-radius: 3px;
+  color: var(--vscode-foreground);
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+.follow-toggle:hover { background: var(--vscode-toolbar-hoverBackground); }
+.follow-toggle[aria-pressed="true"] {
+  color: var(--vscode-charts-blue);
+  border-color: var(--vscode-charts-blue);
+}
+.follow-toggle[data-phase="starting"][aria-pressed="true"] { color: var(--vscode-descriptionForeground); }
+.follow-toggle[data-phase="paused"][aria-pressed="true"] {
+  color: var(--vscode-charts-orange);
+  border-color: var(--vscode-charts-orange);
+}
+.follow-toggle[data-error="true"] {
+  color: var(--vscode-errorForeground);
+  border-color: var(--vscode-errorForeground);
+}
+.follow-toggle:focus-visible, .follow-pending:focus-visible {
+  outline: 2px solid var(--vscode-focusBorder);
+  outline-offset: 1px;
+}
+.follow-pending-row {
+  display: flex;
+  justify-content: flex-start;
+  padding: 2px 8px 6px;
+}
+.follow-pending-row[hidden] { display: none; }
+.follow-pending {
+  flex: 0 0 auto;
+  min-block-size: 22px;
+  padding: 1px 5px;
+  border: 0;
+  border-radius: 3px;
+  color: var(--vscode-textLink-foreground);
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.follow-pending:hover { text-decoration: underline; }
+.follow-pending[hidden], .follow-toggle[hidden] { display: none; }

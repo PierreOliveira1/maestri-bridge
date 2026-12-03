@@ -14,6 +14,7 @@ Chat with the agents running in [Maestri](https://www.themaestri.app) and send t
 - **Mentions and saved prompts.** Type `@` to mention an agent, a floor, a note, a portal, a Maestri action or a file. Type `$` to insert one of your saved Maestri prompts.
 - **Code links.** When an agent writes a path such as `src/auth/session.ts:12-24`, the path becomes a link that opens the file with those lines selected.
 - **Live agents sidebar.** See every agent in the current Maestri workspace with its status (working, idle, stopped, needs attention) and its latest output. From there you can write to an agent, open its terminal in Maestri and approve or reject a confirmation prompt.
+- **Follow saved changes.** Use the Follow toggle in the Chat header to review saved changes in a native diff. Interacting with the editor suspends navigation while the extension collects pending changes.
 - **Floors.** Agents on the current floor come first. Agents on other floors are grouped by floor name, and the agent search also matches floor names.
 - **Agents show you code.** An agent can open a file in your editor, highlight lines and leave a note below them. Reply in the same box and the answer goes back to that agent. Several notes in a row become a tour you step through.
 - **Attention alerts.** A notification shows up when an agent starts waiting for you.
@@ -90,6 +91,14 @@ In a remote window, VS Code runs Maestri Bridge on the remote side, next to your
 - **SSH and containers:** set `maestriBridge.host` to an address of the computer running Maestri that the remote machine can reach, such as its Tailscale `.ts.net` name.
 
 ## Usage
+
+### Follow saved changes
+
+Open a trusted local project, select the agent in Chat, and turn on **Follow** in the Chat header. The extension watches the selected folder and compares saved edits with the contents at the start of the session in a read-only VS Code diff. Folder changes are displayed without author attribution.
+
+Change the editor selection to suspend navigation. **N files changed · View** appears below the Chat header and opens the latest change directly to catch up and resume. Switching application focus or changing the layout keeps Follow running. Git ignore rules and native files.exclude filter eligible files; snapshot limits keep Follow running with a warning. Use **/show** separately when you want an explanation.
+
+[Follow usage and validation](docs/agent-follow.md).
 
 ### Write to an agent from the editor
 

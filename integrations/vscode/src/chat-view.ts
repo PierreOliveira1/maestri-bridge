@@ -1,5 +1,8 @@
 import * as vscode from 'vscode';
 import type { AgentMonitor } from './agent-monitor.ts';
+import type { AgentFollow } from './agent-follow.ts';
+import { parseChatFromWebview } from './chat-protocol.ts';
+import type { ChatToWebview, FollowToggleView } from './chat-protocol.ts';
 import { ChatController } from './chat-controller.ts';
 import { composerHtml, createNonce } from './composer-html.ts';
 import { t } from './i18n/index.ts';
@@ -8,9 +11,45 @@ import type { ComposerSeed, ExtensionServices } from './services.ts';
 export function registerChatView(
   services: ExtensionServices,
   monitor: AgentMonitor,
+  follow: AgentFollow,
 ): vscode.Disposable {
-  const controller = new ChatController(services, monitor);
+  const controller = new ChatController(services, monitor, (target) => follow.setChatTarget(target));
   let panel: vscode.WebviewPanel | undefined;
+
+  const sendFollowing = (webview: vscode.Webview): void => {
+    const summary = follow.summary;
+    const phase = summary?.phase;
+    const pendingCount = summary?.pendingCount ?? 0;
+    const error = summary?.error ?? false;
+    const followView: FollowToggleView | undefined = phase === undefined ? undefined : {
+      phase,
+      pendingCount,
+      error,
+      pressed: true,
+      label: t(phase === 'starting' ? 'follow.statusStarting'
+        : phase === 'following' ? 'follow.statusFollowing' : 'follow.statusPaused'),
+      toggleLabel: t('follow.toggle'),
+      tooltip: summary?.errorReason ? t(`follow.${summary.errorReason}`)
+        : error ? t('follow.updateFailed')
+          : summary?.limited ? t('follow.snapshotLimited') : t('follow.title'),
+      viewLabel: phase === 'paused' && pendingCount > 0
+        ? t(pendingCount === 1 ? 'follow.pendingOne' : 'follow.pendingMany', { count: pendingCount })
+        : undefined,
+    };
+    const message: ChatToWebview = { type: 'followState', follow: followView };
+    void webview.postMessage(message);
+  };
+
+  const receive = (webview: vscode.Webview, raw: unknown): void => {
+    const parsed = parseChatFromWebview(raw);
+    if (parsed?.type === 'followAction') {
+      if (parsed.action === 'view') void follow.viewPending();
+      else void follow.toggle(controller.currentTarget);
+      return;
+    }
+    if (parsed?.type === 'ready') sendFollowing(webview);
+    void controller.handle(raw);
+  };
 
   const resources = (): vscode.Uri[] => [
     vscode.Uri.joinPath(services.context.extensionUri, 'media'),
@@ -33,14 +72,20 @@ export function registerChatView(
     resolveWebviewView: (view) => {
       view.webview.options = { enableScripts: true, localResourceRoots: resources() };
       view.webview.html = htmlFor(view.webview);
+      const updateFollowing = (): void => {
+        sendFollowing(view.webview);
+      };
+      updateFollowing();
+      const followListener = follow.onDidChange(updateFollowing);
       const surface = controller.addSurface(view.webview, view.visible);
       const messageListener = view.webview.onDidReceiveMessage((raw: unknown) => {
-        void controller.handle(raw);
+        receive(view.webview, raw);
       });
       const visibilityListener = view.onDidChangeVisibility(() => {
         controller.setVisible(surface, view.visible);
       });
       view.onDidDispose(() => {
+        followListener.dispose();
         messageListener.dispose();
         visibilityListener.dispose();
         controller.removeSurface(surface);
@@ -65,13 +110,17 @@ export function registerChatView(
     created.webview.html = htmlFor(created.webview);
 
     const surface = controller.addSurface(created.webview, created.visible);
+    const followListener = follow.onDidChange(() => {
+      sendFollowing(created.webview);
+    });
     const messageListener = created.webview.onDidReceiveMessage((raw: unknown) => {
-      void controller.handle(raw);
+      receive(created.webview, raw);
     });
     const viewStateListener = created.onDidChangeViewState(() => {
       controller.setVisible(surface, created.visible);
     });
     created.onDidDispose(() => {
+      followListener.dispose();
       messageListener.dispose();
       viewStateListener.dispose();
       controller.removeSurface(surface);
